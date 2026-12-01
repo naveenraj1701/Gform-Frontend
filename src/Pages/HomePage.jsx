@@ -1,26 +1,79 @@
 import React, { useContext, useEffect, useState, useRef } from "react";
 import { Datacon } from "../Context/DataContext";
 import { MdDelete, MdContentCopy } from "react-icons/md";
-import { FaToggleOff, FaToggleOn, FaCircleDot } from "react-icons/fa6";
 import { RxCross1 } from "react-icons/rx";
 import NavBar from "../Components/NavBar";
 import PreviewForm from "../Components/PreviewForm";
 import Profile from "../Components/Profile";
 import { useNavigate, useParams } from "react-router-dom";
-import { FaDownload, FaFilePdf, FaShareAlt } from "react-icons/fa";
+import {
+    FaDownload,
+    FaFilePdf,
+    FaShareAlt,
+    FaPlus,
+    FaChevronUp,
+    FaChevronDown,
+    FaListUl,
+} from "react-icons/fa";
+import { motion, AnimatePresence } from "framer-motion";
+
+/*
+ * GForm theme - ONE colour (indigo-600), NO gradients. Reuse on every page.
+ * Primary button ........ bg-indigo-600 hover:opacity-90 text-white
+ * Secondary button ...... bg-white border border-indigo-600 text-indigo-600
+ * Accent text/icons ..... text-indigo-600
+ * Focus ring ............ focus:border-indigo-600 focus:ring-indigo-600/20
+ * Everything else ....... white / gray (neutrals only)
+ */
 
 const url = process.env.REACT_APP_URL;
+
+const DEFAULT_OPTIONS = ["checkbox", "radio", "text", "image"];
+
+const rise = {
+    hidden: { opacity: 0, y: 18 },
+    visible: (i = 0) => ({
+        opacity: 1,
+        y: 0,
+        transition: { delay: i * 0.07, duration: 0.4, ease: "easeOut" },
+    }),
+};
+
+const primaryBtn =
+    "flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 font-medium text-white shadow-md transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50";
+
+const outlineBtn =
+    "flex items-center gap-2 rounded-xl border border-indigo-600 bg-white px-5 py-3 font-medium text-indigo-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50";
+
+const iconBtn =
+    "rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-30";
 
 export default function HomePage() {
 
     const navigate = useNavigate()
     const pdfInputRef = useRef(null);
+    const skipFirstSave = useRef(true);
     const { question, setQuestion } = useContext(Datacon);
 
     const [preview, setPreview] = useState(false);
     const [showProfile, setShowProfile] = useState(false);
     const { formId } = useParams();
     const [isFormLoaded, setIsFormLoaded] = useState(false);
+    const [pdfLoading, setPdfLoading] = useState(false);
+    const [activeIndex, setActiveIndex] = useState(0);
+
+    // idle | pending | saving | saved | error
+    const [saveStatus, setSaveStatus] = useState("idle");
+
+    const [toast, setToast] = useState({ show: false, type: "", message: "" });
+
+    const showToast = (type, message) => {
+        setToast({ show: true, type, message });
+
+        setTimeout(() => {
+            setToast({ show: false, type: "", message: "" });
+        }, 3000);
+    };
 
     const [desc, setDesc] = useState({
         name: "Untitled Form",
@@ -62,8 +115,16 @@ export default function HomePage() {
     useEffect(() => {
         if (!formId || !isFormLoaded) return;
 
+        if (skipFirstSave.current) {
+            skipFirstSave.current = false;
+        } else {
+            setSaveStatus("pending");
+        }
+
         const timer = setTimeout(async () => {
             try {
+                setSaveStatus("saving");
+
                 const formResponse = await fetch(`${url}/updates-form/${formId}`, {
                     method: "PUT",
                     credentials: "include",
@@ -98,10 +159,16 @@ export default function HomePage() {
 
                     if (questionsData.success) {
                         console.log("Form autosaved");
+                        setSaveStatus("saved");
+                    } else {
+                        setSaveStatus("error");
                     }
+                } else {
+                    setSaveStatus("error");
                 }
             } catch (err) {
                 console.log("UPDATE ERROR:", err);
+                setSaveStatus("error");
             }
         }, 5000);
 
@@ -174,6 +241,17 @@ export default function HomePage() {
                 required: false
             }
         ]);
+        setActiveIndex(question.length);
+    };
+
+    const moveQuestion = (index, direction) => {
+        const target = index + direction;
+
+        if (target < 0 || target >= question.length) return;
+
+        const next = [...question];
+        [next[index], next[target]] = [next[target], next[index]];
+        setQuestion(next);
     };
 
     const toggleRequired = (index) => {
@@ -192,7 +270,7 @@ export default function HomePage() {
             console.log("Form ID:", formId);
 
             if (!formId) {
-                alert("Form ID is missing. Please create a form first.");
+                showToast("failed", "Form ID is missing. Please create a form first.");
                 return;
             }
 
@@ -212,7 +290,7 @@ export default function HomePage() {
             console.log("Update form response:", formData);
 
             if (!formData.success) {
-                alert(formData.message);
+                showToast("failed", formData.message);
                 return;
             }
 
@@ -233,13 +311,14 @@ export default function HomePage() {
             console.log("Save questions response:", questionsData);
 
             if (questionsData.success) {
-                alert("Form saved successfully");
+                setSaveStatus("saved");
+                showToast("success", "Form saved successfully");
             } else {
-                alert(questionsData.message);
+                showToast("failed", questionsData.message);
             }
         } catch (err) {
             console.log("Error saving form:", err);
-            alert("Unable to save form");
+            showToast("failed", "Unable to save form");
         }
     };
 
@@ -269,7 +348,7 @@ export default function HomePage() {
 
     const copyQuestionFetch = async (questionId) => {
         if (!formId || !questionId) {
-            alert("Submit the form before copying saved questions.");
+            showToast("failed", "Submit the form before copying saved questions.");
             return;
         }
 
@@ -287,7 +366,7 @@ export default function HomePage() {
             if (data.success) {
                 setQuestion(data.questions);
             } else {
-                alert(data.message);
+                showToast("failed", data.message);
             }
         } catch (err) {
             console.log("Error in copying the question", err);
@@ -296,12 +375,12 @@ export default function HomePage() {
 
     const imageFetch = async (selectedFile, index) => {
         if (!selectedFile) {
-            alert("Please select an image");
+            showToast("failed", "Please select an image");
             return;
         }
 
         if (!desc.name.trim() || !desc.nameDesc.trim()) {
-            alert("Please enter the form title and description");
+            showToast("failed", "Please enter the form title and description");
             return;
         }
 
@@ -327,7 +406,7 @@ export default function HomePage() {
                     )
                 );
             } else {
-                alert(data.message);
+                showToast("failed", data.message);
             }
         } catch (err) {
             console.log("Error in uploading the image", err);
@@ -338,6 +417,8 @@ export default function HomePage() {
         if (!selectedFile) return;
 
         try {
+            setPdfLoading(true);
+
             const formData = new FormData();
             formData.append("document", selectedFile);
 
@@ -363,10 +444,12 @@ export default function HomePage() {
 
                 setQuestion(questions);
             } else {
-                alert(data.message);
+                showToast("failed", data.message);
             }
         } catch (err) {
             console.log("Error extracting PDF", err);
+        } finally {
+            setPdfLoading(false);
         }
     };
 
@@ -378,16 +461,43 @@ export default function HomePage() {
         window.open(shareUrl, "_blank")
     }
 
+    const requiredCount = question.filter((q) => q.required).length;
 
+    const statusText = {
+        pending: "Unsaved changes",
+        saving: "Saving...",
+        saved: "All changes saved",
+        error: "Autosave failed",
+    }[saveStatus];
 
     return (
-        <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-100">
+        <div className="min-h-screen bg-gray-50">
             <NavBar
                 preview={preview}
                 setPreview={setPreview}
                 showProfile={showProfile}
                 setShowProfile={setShowProfile}
             />
+
+            {/* Toast */}
+            <AnimatePresence>
+                {toast.show && (
+                    <motion.div
+                        initial={{ opacity: 0, x: 80 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: 80 }}
+                        transition={{ type: "spring", stiffness: 260, damping: 22 }}
+                        className={`fixed right-4 top-5 z-[100] flex w-[calc(100%-2rem)] max-w-sm items-center gap-3 rounded-xl px-5 py-4 text-white shadow-xl sm:right-5 ${
+                            toast.type === "success" ? "bg-indigo-600" : "bg-gray-800"
+                        }`}
+                    >
+                        <span className="text-xl">
+                            {toast.type === "success" ? "✓" : "✕"}
+                        </span>
+                        <p className="font-medium">{toast.message}</p>
+                    </motion.div>
+                )}
+            </AnimatePresence>
 
             {showProfile ? (
                 <Profile />
@@ -396,57 +506,108 @@ export default function HomePage() {
                     <PreviewForm desc={desc} />
                 </div>
             ) : (
-                <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-                    <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-                        <div>
-                            <h1 className="bg-gradient-to-r from-blue-600 via-purple-600 to-pink-500 bg-clip-text text-3xl font-bold text-transparent sm:text-4xl">
-                                Form Builder
+                <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
+                    {/* Header */}
+                    <motion.div
+                        variants={rise}
+                        initial="hidden"
+                        animate="visible"
+                        custom={0}
+                        className="mb-6"
+                    >
+                        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-indigo-600">
+                            Form builder
+                        </p>
+
+                        <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
+                            <h1 className="text-4xl font-extrabold tracking-tight text-gray-900">
+                                Create your form
                             </h1>
-                            <p className="mt-2 text-sm text-gray-600">
-                                Create and customize your form
-                            </p>
+
+                            <AnimatePresence mode="wait">
+                                {statusText && (
+                                    <motion.span
+                                        key={saveStatus}
+                                        initial={{ opacity: 0, y: -6 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        exit={{ opacity: 0, y: 6 }}
+                                        className="flex items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-1.5 text-sm text-gray-600"
+                                    >
+                                        <span
+                                            className={`h-2 w-2 rounded-full ${
+                                                saveStatus === "saved"
+                                                    ? "bg-indigo-600"
+                                                    : saveStatus === "error"
+                                                        ? "bg-gray-800"
+                                                        : "animate-pulse bg-gray-400"
+                                            }`}
+                                        />
+                                        {statusText}
+                                    </motion.span>
+                                )}
+                            </AnimatePresence>
                         </div>
+                    </motion.div>
 
+                    {/* Actions */}
+                    <motion.div
+                        variants={rise}
+                        initial="hidden"
+                        animate="visible"
+                        custom={1}
+                        className="mb-8 flex flex-wrap gap-3"
+                    >
+                        <motion.button
+                            whileHover={{ y: -2 }}
+                            whileTap={{ scale: 0.96 }}
+                            type="button"
+                            onClick={handleShare}
+                            disabled={!formId}
+                            className={primaryBtn}
+                        >
+                            <FaShareAlt size={15} />
+                            Share
+                        </motion.button>
 
+                        <motion.button
+                            whileHover={{ y: -2 }}
+                            whileTap={{ scale: 0.96 }}
+                            type="button"
+                            onClick={() => navigate(`/form-responses/${formId}`)}
+                            className={outlineBtn}
+                        >
+                            <FaListUl size={15} />
+                            Responses
+                        </motion.button>
 
-                        <div className="flex flex-wrap gap-3">
-                            <button
-                                onClick={() => navigate(`/form-responses/${formId}`)}
-                                className="bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded-lg"
-                            >
-                                Responses
-                            </button>
-                            <button className="bg-[#4285F4] hover:bg-[#3367D6] text-white px-5 py-3 rounded-xl font-medium flex items-center gap-2 shadow-sm transition"
-                                onClick={handleShare}
-                                disabled={!formId}>
-                                <FaShareAlt size={16} />
-                                <span>Share</span>
-                            </button>
+                        <motion.button
+                            whileHover={{ y: -2 }}
+                            whileTap={{ scale: 0.96 }}
+                            type="button"
+                            onClick={() => pdfInputRef.current?.click()}
+                            disabled={pdfLoading}
+                            className={outlineBtn}
+                        >
+                            <FaFilePdf size={15} />
+                            {pdfLoading ? "Reading PDF..." : "Upload PDF"}
+                        </motion.button>
 
-                            <button
-                                type="button"
-                                onClick={() => pdfInputRef.current?.click()}
-                                className="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-3 font-medium text-white shadow-md transition hover:scale-105 flex items-center gap-2"
-                            >
-                                <FaFilePdf size={16} />
-                                <span>Upload PDF</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                disabled={!formId}
-                                onClick={() => {
-                                    if (formId) {
-                                        window.open(`${url}/download-form/${formId}`, "_blank")
-                                    }
-                                }}
-                                className="rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-5 py-3 font-medium text-white shadow-md transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50 flex items-center gap-2"
-                            >
-                                <FaDownload size={16} />
-                                <span>Download Form</span>
-                            </button>
-                        </div>
-                    </div>
+                        <motion.button
+                            whileHover={{ y: -2 }}
+                            whileTap={{ scale: 0.96 }}
+                            type="button"
+                            disabled={!formId}
+                            onClick={() => {
+                                if (formId) {
+                                    window.open(`${url}/download-form/${formId}`, "_blank")
+                                }
+                            }}
+                            className={outlineBtn}
+                        >
+                            <FaDownload size={15} />
+                            Download Form
+                        </motion.button>
+                    </motion.div>
 
                     <input
                         ref={pdfInputRef}
@@ -464,286 +625,389 @@ export default function HomePage() {
                         }}
                     />
 
-                    <div className="overflow-hidden rounded-3xl bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 p-1 shadow-2xl">
-                        <div className="rounded-[22px] bg-white">
-                            <div className="rounded-t-[22px] bg-gradient-to-r from-blue-600 via-purple-600 to-pink-500 px-6 py-8 text-white sm:px-10">
-                                <p className="mb-2 text-sm font-medium uppercase tracking-[0.25em] text-white/80">
-                                    Your workspace
-                                </p>
+                    {/* Title card */}
+                    <motion.div
+                        variants={rise}
+                        initial="hidden"
+                        animate="visible"
+                        custom={2}
+                        className="mb-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"
+                    >
+                        <div className="h-2 bg-indigo-600" />
 
-                                <h2 className="text-3xl font-bold sm:text-4xl">
-                                    Create Your Form
-                                </h2>
+                        <div className="p-5 sm:p-7">
+                            <input
+                                type="text"
+                                className="w-full border-b-2 border-transparent bg-transparent py-3 text-2xl font-bold text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-indigo-600 sm:text-3xl"
+                                value={desc.name}
+                                onChange={(e) =>
+                                    setDesc({
+                                        ...desc,
+                                        name: e.target.value
+                                    })
+                                }
+                                placeholder="Untitled Form"
+                            />
 
-                                <p className="mt-2 text-sm text-white/90 sm:text-base">
-                                    Build a beautiful form in just a few steps.
-                                </p>
-                            </div>
+                            <input
+                                type="text"
+                                className="mt-3 w-full border-b border-gray-200 bg-transparent py-3 text-gray-600 outline-none transition placeholder:text-gray-400 focus:border-indigo-600"
+                                value={desc.nameDesc}
+                                onChange={(e) =>
+                                    setDesc({
+                                        ...desc,
+                                        nameDesc: e.target.value
+                                    })
+                                }
+                                placeholder="Add a description for your form"
+                            />
 
-                            <div className="p-4 sm:p-8">
-                                <div className="mb-8 rounded-2xl border border-purple-200 bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 p-5 sm:p-7">
-                                    <div className="mb-5 h-1.5 w-24 rounded-full bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500" />
-
-                                    <input
-                                        type="text"
-                                        className="w-full border-b-2 border-transparent bg-transparent py-3 text-2xl font-bold text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-purple-400 sm:text-3xl"
-                                        value={desc.name}
-                                        onChange={(e) =>
-                                            setDesc({
-                                                ...desc,
-                                                name: e.target.value
-                                            })
-                                        }
-                                        placeholder="Untitled Form"
-                                    />
-
-                                    <input
-                                        type="text"
-                                        className="mt-3 w-full border-b border-gray-300 bg-transparent py-3 text-gray-600 outline-none transition placeholder:text-gray-400 focus:border-purple-400"
-                                        value={desc.nameDesc}
-                                        onChange={(e) =>
-                                            setDesc({
-                                                ...desc,
-                                                nameDesc: e.target.value
-                                            })
-                                        }
-                                        placeholder="Add a description for your form"
-                                    />
-                                </div>
-
-                                <div className="flex flex-col gap-5">
-                                    {question.map((item, index) => (
-                                        <div
-                                            key={item._id || index}
-                                            className="rounded-2xl border border-gray-200 border-l-4 border-l-purple-500 bg-white p-4 shadow-sm transition hover:shadow-md sm:p-6"
-                                        >
-                                            <div className="mb-5">
-                                                <input
-                                                    type="text"
-                                                    className="w-full border-b border-gray-300 py-3 text-lg font-semibold text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-purple-500"
-                                                    value={item.name}
-                                                    onChange={(e) =>
-                                                        updateQuestion(
-                                                            index,
-                                                            "name",
-                                                            e.target.value
-                                                        )
-                                                    }
-                                                    placeholder="Add a question"
-                                                />
-                                            </div>
-
-                                            {(item.type === "checkbox" ||
-                                                item.type === "radio") && (
-                                                    <div className="mb-5 flex flex-col gap-4">
-                                                        {(item.answers || []).map(
-                                                            (answer, answerIndex) => (
-                                                                <div
-                                                                    key={answerIndex}
-                                                                    className="flex items-center gap-3"
-                                                                >
-                                                                    <input
-                                                                        type={item.type}
-                                                                        name={`question-${index}`}
-                                                                        disabled
-                                                                        className="accent-purple-600"
-                                                                    />
-
-                                                                    <input
-                                                                        type="text"
-                                                                        value={answer}
-                                                                        className="min-w-0 flex-1 border-b border-gray-200 py-2 outline-none transition focus:border-purple-500"
-                                                                        onChange={(e) =>
-                                                                            updateAnswer(
-                                                                                index,
-                                                                                answerIndex,
-                                                                                e.target.value
-                                                                            )
-                                                                        }
-                                                                        placeholder={`Option ${answerIndex + 1}`}
-                                                                    />
-
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() =>
-                                                                            deleteAnswer(
-                                                                                index,
-                                                                                answerIndex
-                                                                            )
-                                                                        }
-                                                                        className="rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-500"
-                                                                        aria-label="Delete option"
-                                                                    >
-                                                                        <RxCross1 />
-                                                                    </button>
-                                                                </div>
-                                                            )
-                                                        )}
-
-                                                        <button
-                                                            type="button"
-                                                            className="w-fit rounded-lg bg-gradient-to-r from-blue-500 to-purple-500 px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-                                                            onClick={() =>
-                                                                addAnswer(index)
-                                                            }
-                                                        >
-                                                            + Add other option
-                                                        </button>
-                                                    </div>
-                                                )}
-
-                                            {item.type === "text" && (
-                                                <input
-                                                    type="text"
-                                                    disabled
-                                                    placeholder="Short answer text"
-                                                    className="mb-5 w-full border-b border-gray-300 py-3 text-gray-400 outline-none"
-                                                />
-                                            )}
-
-                                            {item.type === "image" && (
-                                                <div className="mb-5">
-                                                    <input
-                                                        type="file"
-                                                        accept="image/*"
-                                                        className="block w-full text-sm text-gray-600 file:mr-4 file:rounded-lg file:border-0 file:bg-purple-100 file:px-4 file:py-2 file:font-medium file:text-purple-700"
-                                                        onChange={(e) => {
-                                                            const selectedFile =
-                                                                e.target.files?.[0];
-
-                                                            if (selectedFile) {
-                                                                imageFetch(
-                                                                    selectedFile,
-                                                                    index
-                                                                );
-                                                            }
-
-                                                            e.target.value = "";
-                                                        }}
-                                                    />
-
-                                                    {item.image?.filepath && (
-                                                        <img
-                                                            src={`${url}/${item.image.filepath}`}
-                                                            alt="Uploaded"
-                                                            className="mt-4 max-h-72 w-auto rounded-xl border border-gray-200 object-contain"
-                                                        />
-                                                    )}
-                                                </div>
-                                            )}
-
-                                            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-gray-100 pt-4">
-                                                <div className="flex items-center gap-2 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2">
-                                                    <FaCircleDot className="text-purple-600" />
-
-                                                    <select
-                                                        className="max-w-[150px] bg-transparent text-sm font-medium text-gray-700 outline-none"
-                                                        value={item.type}
-                                                        onChange={(e) =>
-                                                            updateQuestion(
-                                                                index,
-                                                                "type",
-                                                                e.target.value
-                                                            )
-                                                        }
-                                                    >
-                                                        {(item.options || [
-                                                            "checkbox",
-                                                            "radio",
-                                                            "text",
-                                                            "image"
-                                                        ]).map((option) => (
-                                                            <option
-                                                                key={option}
-                                                                value={option}
-                                                            >
-                                                                {option}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                </div>
-
-                                                <div className="flex items-center gap-4">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            toggleRequired(index)
-                                                        }
-                                                        title={
-                                                            item.required
-                                                                ? "Required"
-                                                                : "Optional"
-                                                        }
-                                                        className="transition hover:scale-110"
-                                                    >
-                                                        {item.required ? (
-                                                            <FaToggleOn className="text-3xl text-purple-600" />
-                                                        ) : (
-                                                            <FaToggleOff className="text-3xl text-gray-400" />
-                                                        )}
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            copyQuestionFetch(
-                                                                item._id
-                                                            )
-                                                        }
-                                                        title="Copy question"
-                                                        className="rounded-lg p-2 text-gray-500 transition hover:bg-blue-50 hover:text-blue-600"
-                                                    >
-                                                        <MdContentCopy className="text-xl" />
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            deleteQuestionFetch(
-                                                                item._id,
-                                                                index
-                                                            )
-                                                        }
-                                                        title="Delete question"
-                                                        className="rounded-lg p-2 text-gray-500 transition hover:bg-red-50 hover:text-red-500"
-                                                    >
-                                                        <MdDelete className="text-xl" />
-                                                    </button>
-                                                </div>
-                                            </div>
-
-                                            {item.required && (
-                                                <p className="mt-3 text-xs font-medium text-purple-600">
-                                                    * This question is required
-                                                </p>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-
-                                <div className="mt-8 flex flex-wrap justify-center gap-4">
-                                    <button
-                                        type="button"
-                                        className="rounded-xl border-2 border-purple-300 bg-white px-6 py-3 font-semibold text-purple-700 transition hover:bg-purple-50"
-                                        onClick={addQuestion}
-                                    >
-                                        + Add Question
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        className="rounded-xl bg-gradient-to-r from-blue-600 via-purple-600 to-pink-500 px-8 py-3 font-semibold text-white shadow-lg transition hover:scale-105 hover:shadow-xl"
-                                        onClick={createFormFetch}
-                                    >
-                                        Submit Form
-                                    </button>
-                                </div>
+                            <div className="mt-5 flex flex-wrap gap-2 text-xs font-medium">
+                                <span className="rounded-full border border-indigo-600 px-3 py-1 text-indigo-600">
+                                    {question.length} {question.length === 1 ? "question" : "questions"}
+                                </span>
+                                <span className="rounded-full border border-gray-200 px-3 py-1 text-gray-500">
+                                    {requiredCount} required
+                                </span>
                             </div>
                         </div>
+                    </motion.div>
+
+                    {/* Questions */}
+                    <div className="flex flex-col">
+                        <AnimatePresence mode="popLayout">
+                            {question.map((item, index) => (
+                                <motion.div
+                                    layout
+                                    key={item._id || index}
+                                    id={`question-row-${index}`}
+                                    initial={{ opacity: 0, y: 24, scale: 0.98 }}
+                                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                                    exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.2 } }}
+                                    transition={{ duration: 0.3 }}
+                                    onFocusCapture={() => setActiveIndex(index)}
+                                    className="flex gap-3 pb-5 sm:gap-4"
+                                >
+                                    {/* Pipeline rail: badge + connector to the next question */}
+                                    <div className="flex w-9 shrink-0 flex-col items-center">
+                                        <motion.button
+                                            type="button"
+                                            whileHover={{ scale: 1.12 }}
+                                            whileTap={{ scale: 0.92 }}
+                                            animate={{ scale: activeIndex === index ? 1.1 : 1 }}
+                                            onClick={() => {
+                                                setActiveIndex(index);
+                                                document
+                                                    .getElementById(`question-row-${index}`)
+                                                    ?.scrollIntoView({
+                                                        behavior: "smooth",
+                                                        block: "center"
+                                                    });
+                                            }}
+                                            title={`Go to question ${index + 1}`}
+                                            className={`z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-indigo-600 text-sm font-bold transition-colors ${
+                                                activeIndex === index || index < activeIndex
+                                                    ? "bg-indigo-600 text-white"
+                                                    : "bg-white text-indigo-600"
+                                            }`}
+                                        >
+                                            {index + 1}
+                                        </motion.button>
+
+                                        {index < question.length - 1 && (
+                                            <div className="relative my-1 min-h-[1rem] w-0.5 flex-1 rounded-full bg-gray-200">
+                                                <motion.div
+                                                    initial={false}
+                                                    animate={{
+                                                        height: index < activeIndex ? "100%" : "0%"
+                                                    }}
+                                                    transition={{ duration: 0.45, ease: "easeInOut" }}
+                                                    className="absolute left-0 top-0 w-full rounded-full bg-indigo-600"
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="min-w-0 flex-1 rounded-2xl border border-gray-200 border-l-4 border-l-gray-200 bg-white p-4 shadow-sm transition-colors focus-within:border-l-indigo-600 focus-within:shadow-md sm:p-6">
+                                    <div className="mb-5">
+                                        <input
+                                            type="text"
+                                            className="w-full border-b border-gray-200 py-3 text-lg font-semibold text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-indigo-600"
+                                            value={item.name}
+                                            onChange={(e) =>
+                                                updateQuestion(
+                                                    index,
+                                                    "name",
+                                                    e.target.value
+                                                )
+                                            }
+                                            placeholder="Add a question"
+                                        />
+                                    </div>
+
+                                    {(item.type === "checkbox" ||
+                                        item.type === "radio") && (
+                                            <div className="mb-5 flex flex-col gap-3">
+                                                {(item.answers || []).map(
+                                                    (answer, answerIndex) => (
+                                                        <motion.div
+                                                            key={answerIndex}
+                                                            initial={{ opacity: 0, x: -12 }}
+                                                            animate={{ opacity: 1, x: 0 }}
+                                                            className="flex items-center gap-3"
+                                                        >
+                                                            <input
+                                                                type={item.type}
+                                                                name={`question-${index}`}
+                                                                disabled
+                                                                className="accent-indigo-600"
+                                                            />
+
+                                                            <input
+                                                                type="text"
+                                                                value={answer}
+                                                                className="min-w-0 flex-1 border-b border-gray-200 py-2 outline-none transition focus:border-indigo-600"
+                                                                onChange={(e) =>
+                                                                    updateAnswer(
+                                                                        index,
+                                                                        answerIndex,
+                                                                        e.target.value
+                                                                    )
+                                                                }
+                                                                placeholder={`Option ${answerIndex + 1}`}
+                                                            />
+
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    deleteAnswer(
+                                                                        index,
+                                                                        answerIndex
+                                                                    )
+                                                                }
+                                                                className={iconBtn}
+                                                                aria-label="Delete option"
+                                                            >
+                                                                <RxCross1 />
+                                                            </button>
+                                                        </motion.div>
+                                                    )
+                                                )}
+
+                                                <motion.button
+                                                    whileTap={{ scale: 0.95 }}
+                                                    type="button"
+                                                    className="flex w-fit items-center gap-2 rounded-lg border border-dashed border-indigo-600 px-4 py-2 text-sm font-medium text-indigo-600 transition hover:bg-gray-50"
+                                                    onClick={() =>
+                                                        addAnswer(index)
+                                                    }
+                                                >
+                                                    <FaPlus size={11} />
+                                                    Add option
+                                                </motion.button>
+                                            </div>
+                                        )}
+
+                                    {item.type === "text" && (
+                                        <input
+                                            type="text"
+                                            disabled
+                                            placeholder="Short answer text"
+                                            className="mb-5 w-full border-b border-dashed border-gray-300 bg-transparent py-3 text-gray-400 outline-none"
+                                        />
+                                    )}
+
+                                    {item.type === "image" && (
+                                        <div className="mb-5">
+                                            <input
+                                                type="file"
+                                                accept="image/*"
+                                                className="block w-full text-sm text-gray-600 file:mr-4 file:cursor-pointer file:rounded-lg file:border-0 file:bg-indigo-600 file:px-4 file:py-2 file:font-medium file:text-white hover:file:opacity-90"
+                                                onChange={(e) => {
+                                                    const selectedFile =
+                                                        e.target.files?.[0];
+
+                                                    if (selectedFile) {
+                                                        imageFetch(
+                                                            selectedFile,
+                                                            index
+                                                        );
+                                                    }
+
+                                                    e.target.value = "";
+                                                }}
+                                            />
+
+                                            {item.image?.filepath && (
+                                                <img
+                                                    src={`${url}/${item.image.filepath}`}
+                                                    alt="Uploaded"
+                                                    className="mt-4 max-h-72 w-auto rounded-xl border border-gray-200 object-contain"
+                                                />
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {/* Question footer */}
+                                    <div className="flex flex-wrap items-center justify-between gap-4 border-t border-gray-100 pt-4">
+                                        {/* Type chips with sliding pill */}
+                                        <div className="flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1">
+                                            {(item.options || DEFAULT_OPTIONS).map((option) => (
+                                                <button
+                                                    key={option}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        updateQuestion(index, "type", option)
+                                                    }
+                                                    className={`relative z-10 rounded-lg px-3 py-1.5 text-sm font-medium capitalize transition-colors ${
+                                                        item.type === option
+                                                            ? "text-white"
+                                                            : "text-gray-600 hover:text-indigo-600"
+                                                    }`}
+                                                >
+                                                    {item.type === option && (
+                                                        <motion.span
+                                                            layoutId={`typePill-${item._id || index}`}
+                                                            className="absolute inset-0 -z-10 rounded-lg bg-indigo-600"
+                                                            transition={{
+                                                                type: "spring",
+                                                                stiffness: 420,
+                                                                damping: 32
+                                                            }}
+                                                        />
+                                                    )}
+                                                    {option}
+                                                </button>
+                                            ))}
+                                        </div>
+
+                                        <div className="flex items-center gap-1 sm:gap-2">
+                                            {/* Required switch */}
+                                            <button
+                                                type="button"
+                                                role="switch"
+                                                aria-checked={!!item.required}
+                                                onClick={() => toggleRequired(index)}
+                                                title={item.required ? "Required" : "Optional"}
+                                                className="mr-2 flex items-center gap-2 text-sm text-gray-600"
+                                            >
+                                                Required
+                                                <span
+                                                    className={`flex h-6 w-11 items-center rounded-full p-0.5 transition-colors ${
+                                                        item.required
+                                                            ? "justify-end bg-indigo-600"
+                                                            : "justify-start bg-gray-300"
+                                                    }`}
+                                                >
+                                                    <motion.span
+                                                        layout
+                                                        transition={{
+                                                            type: "spring",
+                                                            stiffness: 500,
+                                                            damping: 30
+                                                        }}
+                                                        className="h-5 w-5 rounded-full bg-white shadow"
+                                                    />
+                                                </span>
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                onClick={() => moveQuestion(index, -1)}
+                                                disabled={index === 0}
+                                                title="Move up"
+                                                aria-label="Move question up"
+                                                className={iconBtn}
+                                            >
+                                                <FaChevronUp />
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                onClick={() => moveQuestion(index, 1)}
+                                                disabled={index === question.length - 1}
+                                                title="Move down"
+                                                aria-label="Move question down"
+                                                className={iconBtn}
+                                            >
+                                                <FaChevronDown />
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    copyQuestionFetch(
+                                                        item._id
+                                                    )
+                                                }
+                                                title="Copy question"
+                                                className={iconBtn}
+                                            >
+                                                <MdContentCopy className="text-xl" />
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    deleteQuestionFetch(
+                                                        item._id,
+                                                        index
+                                                    )
+                                                }
+                                                title="Delete question"
+                                                className={iconBtn}
+                                            >
+                                                <MdDelete className="text-xl" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                    </div>
+                                </motion.div>
+                            ))}
+                        </AnimatePresence>
+
+                        {question.length === 0 && (
+                            <motion.div
+                                initial={{ opacity: 0, scale: 0.97 }}
+                                animate={{ opacity: 1, scale: 1 }}
+                                className="rounded-2xl border-2 border-dashed border-indigo-600 bg-white px-4 py-12 text-center"
+                            >
+                                <p className="text-lg font-semibold text-gray-800">
+                                    No questions yet
+                                </p>
+                                <p className="mt-1 text-sm text-gray-500">
+                                    Add your first question or upload a PDF to generate them.
+                                </p>
+                            </motion.div>
+                        )}
                     </div>
 
-                    <p className="mt-5 text-center text-sm text-gray-500">
-                        Designed to make form creation simple and beautiful.
+                    {/* Bottom actions */}
+                    <div className="mt-8 flex flex-wrap justify-center gap-4">
+                        <motion.button
+                            whileHover={{ y: -2 }}
+                            whileTap={{ scale: 0.96 }}
+                            type="button"
+                            className={outlineBtn}
+                            onClick={addQuestion}
+                        >
+                            <FaPlus size={13} />
+                            Add Question
+                        </motion.button>
+
+                        <motion.button
+                            whileHover={{ y: -2 }}
+                            whileTap={{ scale: 0.96 }}
+                            type="button"
+                            className={`${primaryBtn} px-8`}
+                            onClick={createFormFetch}
+                        >
+                            Submit Form
+                        </motion.button>
+                    </div>
+
+                    <p className="mt-8 text-center text-sm text-gray-500">
+                        Changes are saved automatically a few seconds after you stop typing.
                     </p>
                 </div>
             )}

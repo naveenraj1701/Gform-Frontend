@@ -1,9 +1,46 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
+
+/*
+ * GForm theme - ONE colour (indigo-600), NO gradients. Reuse on every page.
+ * Primary button ........ bg-indigo-600 hover:opacity-90 text-white
+ * Accent text/icons ..... text-indigo-600
+ * Focus ring ............ focus:border-indigo-600 focus:ring-indigo-600/20
+ * Everything else ....... white / gray (neutrals only)
+ */
+
+const RESEND_SECONDS = 30;
 
 const OtpPopup = ({ onClose, onVerify, onResend }) => {
     const [otp, setOtp] = useState(["", "", "", "", "", ""]);
     const [loading, setLoading] = useState(false);
+    const [seconds, setSeconds] = useState(RESEND_SECONDS);
     const inputs = useRef([]);
+
+    const complete = otp.every((digit) => digit !== "");
+
+    // Focus the first box when the popup opens
+    useEffect(() => {
+        inputs.current[0]?.focus();
+    }, []);
+
+    // Resend countdown
+    useEffect(() => {
+        if (seconds <= 0) return;
+
+        const timer = setTimeout(() => setSeconds((s) => s - 1), 1000);
+        return () => clearTimeout(timer);
+    }, [seconds]);
+
+    // Close with the Escape key
+    useEffect(() => {
+        const onKey = (e) => {
+            if (e.key === "Escape") onClose?.();
+        };
+
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [onClose]);
 
     const handleChange = (value, index) => {
         if (!/^\d?$/.test(value)) return;
@@ -55,18 +92,44 @@ const OtpPopup = ({ onClose, onVerify, onResend }) => {
         }
     };
 
+    const handleResend = () => {
+        if (seconds > 0) return;
+
+        onResend?.();
+        setOtp(["", "", "", "", "", ""]);
+        setSeconds(RESEND_SECONDS);
+        inputs.current[0]?.focus();
+    };
+
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4 backdrop-blur-sm">
-            <div className="relative w-full max-w-md rounded-2xl border border-purple-100 bg-white p-7 shadow-2xl sm:p-9">
-                <button
+        <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4 backdrop-blur-sm"
+        >
+            <motion.div
+                initial={{ opacity: 0, y: 30, scale: 0.94 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: "spring", stiffness: 300, damping: 24 }}
+                className="relative w-full max-w-md rounded-2xl border border-gray-200 bg-white p-7 shadow-2xl sm:p-9"
+            >
+                <motion.button
+                    whileHover={{ rotate: 90 }}
                     type="button"
                     onClick={onClose}
-                    className="absolute right-5 top-5 text-2xl text-gray-400 transition hover:text-purple-600"
+                    aria-label="Close"
+                    className="absolute right-5 top-5 text-2xl leading-none text-gray-400 transition hover:text-indigo-600"
                 >
                     ×
-                </button>
+                </motion.button>
 
-                <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-100 via-purple-100 to-pink-100 text-purple-600">
+                <motion.div
+                    initial={{ scale: 0.5, rotate: -12, opacity: 0 }}
+                    animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                    transition={{ type: "spring", stiffness: 260, damping: 16, delay: 0.1 }}
+                    className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-md"
+                >
                     <svg
                         viewBox="0 0 24 24"
                         fill="none"
@@ -77,9 +140,9 @@ const OtpPopup = ({ onClose, onVerify, onResend }) => {
                         <rect x="3" y="5" width="18" height="14" rx="3" />
                         <path d="m3 7 9 6 9-6" />
                     </svg>
-                </div>
+                </motion.div>
 
-                <h2 className="bg-gradient-to-r from-blue-600 via-purple-600 to-pink-500 bg-clip-text text-center text-2xl font-bold text-transparent">
+                <h2 className="text-center text-2xl font-bold text-gray-900">
                     Verify your email
                 </h2>
 
@@ -91,9 +154,20 @@ const OtpPopup = ({ onClose, onVerify, onResend }) => {
                 <form onSubmit={handleVerify} className="mt-8">
                     <div className="flex justify-center gap-2 sm:gap-3">
                         {otp.map((digit, index) => (
-                            <input
+                            <motion.input
                                 key={index}
                                 ref={(el) => (inputs.current[index] = el)}
+                                initial={{ opacity: 0, y: 12 }}
+                                animate={{
+                                    opacity: 1,
+                                    y: 0,
+                                    scale: digit ? 1.06 : 1
+                                }}
+                                transition={{
+                                    opacity: { delay: 0.15 + index * 0.05 },
+                                    y: { delay: 0.15 + index * 0.05 },
+                                    scale: { type: "spring", stiffness: 500, damping: 20 }
+                                }}
                                 type="text"
                                 inputMode="numeric"
                                 autoComplete={index === 0 ? "one-time-code" : "off"}
@@ -105,32 +179,37 @@ const OtpPopup = ({ onClose, onVerify, onResend }) => {
                                 onKeyDown={(e) => handleKeyDown(e, index)}
                                 onPaste={handlePaste}
                                 aria-label={`OTP digit ${index + 1}`}
-                                className="h-12 w-10 rounded-lg border border-gray-200 bg-slate-50 text-center text-lg font-semibold text-gray-900 outline-none transition focus:border-purple-500 focus:bg-white focus:ring-2 focus:ring-purple-100 sm:h-14 sm:w-12"
+                                className={`h-12 w-10 rounded-lg border bg-gray-50 text-center text-lg font-semibold text-gray-900 outline-none transition focus:border-indigo-600 focus:bg-white focus:ring-2 focus:ring-indigo-600/20 sm:h-14 sm:w-12 ${
+                                    digit ? "border-indigo-600" : "border-gray-200"
+                                }`}
                             />
                         ))}
                     </div>
 
-                    <button
+                    <motion.button
+                        whileHover={complete && !loading ? { scale: 1.02 } : {}}
+                        whileTap={complete && !loading ? { scale: 0.97 } : {}}
                         type="submit"
-                        disabled={loading || otp.some((digit) => digit === "")}
-                        className="mt-7 w-full rounded-xl bg-gradient-to-r from-blue-600 via-purple-600 to-pink-500 py-3 font-semibold text-white shadow-md transition duration-200 hover:shadow-lg hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+                        disabled={loading || !complete}
+                        className="mt-7 w-full rounded-xl bg-indigo-600 py-3 font-semibold text-white shadow-md transition duration-200 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         {loading ? "Verifying..." : "Verify OTP"}
-                    </button>
+                    </motion.button>
                 </form>
 
                 <div className="mt-5 text-center text-sm text-gray-500">
                     Didn't receive the code?{" "}
                     <button
                         type="button"
-                        onClick={onResend}
-                        className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text font-semibold text-transparent transition hover:from-purple-600 hover:to-pink-500"
+                        onClick={handleResend}
+                        disabled={seconds > 0}
+                        className="font-semibold text-indigo-600 transition hover:underline disabled:cursor-not-allowed disabled:text-gray-400 disabled:no-underline"
                     >
-                        Resend OTP
+                        {seconds > 0 ? `Resend in ${seconds}s` : "Resend OTP"}
                     </button>
                 </div>
-            </div>
-        </div>
+            </motion.div>
+        </motion.div>
     );
 };
 
